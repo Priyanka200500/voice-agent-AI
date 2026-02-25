@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Voice Agent AI</title>
+    <style>
+        body { font-family: Arial; padding: 30px; background: #c3b8be; }
+        #chat {
+            background: rgb(222, 149, 202);
+            height: 400px;
+            overflow-y: scroll;
+            padding: 15px;
+            border-radius: 10px;
+            border: 1px solid #ccc;
+        }
+        .user { color: rgb(7, 7, 69); margin-bottom: 10px; }
+        .ai { color: rgb(4, 49, 4); margin-bottom: 10px; }
+        .system { color: rgb(88, 84, 84); font-style: italic; margin-bottom: 10px; }
+        input { width: 60%; padding: 8px; }
+        button { padding: 8px; margin-right: 5px; }
+    </style>
+</head>
+<body>
+
+<h2> Voice Agent AI</h2>
+
+<button onclick="startSession()">Start Session</button>
+<button onclick="startListening()">Speak</button>
+
+<br><br>
+
+<div id="chat"></div>
+<br>
+
+<input type="text" id="messageInput" placeholder="Type your message..." />
+<button onclick="sendMessage()">Send</button>
+
+<audio id="introAudio" src="/intro" preload="auto"></audio>
+
+<script>
+    const chat = document.getElementById("chat");
+    const ws = new WebSocket("ws://localhost:8000/ws");
+
+    let recognition;
+    let isListening = false;
+
+    function startSession() {
+        appendSystem("Session started.");
+        const audio = document.getElementById("introAudio");
+
+        audio.onended = function() {
+            appendSystem("Intro completed. Switching to Live Mode...");
+            ws.send("READY");
+            startListening();
+        };
+
+        audio.play();
+    }
+
+    ws.onmessage = (event) => {
+        if (event.data.startsWith("AI_TEXT:")) {
+            const text = event.data.replace("AI_TEXT:", "").trim();
+            appendAI(text);
+        } else {
+            appendSystem(event.data);
+        }
+    };
+
+    function sendMessage() {
+        const input = document.getElementById("messageInput");
+        const text = input.value;
+        if (!text.trim()) return;
+
+        appendUser(text);
+        ws.send(text);
+        input.value = "";
+    }
+
+    function appendUser(text) {
+        chat.innerHTML += `<div class="user">🎤: ${text}</div>`;
+        chat.scrollTop = chat.scrollHeight;
+    }
+
+    function appendAI(text) {
+        chat.innerHTML += `<div class="ai">🤖: ${text}</div>`;
+        chat.scrollTop = chat.scrollHeight;
+
+        const utterance = new SpeechSynthesisUtterance(text);
+
+        utterance.onend = function() {
+            startListening();
+        };
+
+        speechSynthesis.speak(utterance);
+    }
+
+    function appendSystem(text) {
+        chat.innerHTML += `<div class="system">${text}</div>`;
+        chat.scrollTop = chat.scrollHeight;
+    }
+
+    function startListening() {
+
+        if (isListening) return;
+
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+        if (!SpeechRecognition) {
+            appendSystem("Speech Recognition not supported. Use Chrome.");
+            return;
+        }
+
+        recognition = new SpeechRecognition();
+        recognition.lang = "en-US";
+        recognition.continuous = false;
+        recognition.interimResults = false;
+
+        recognition.onstart = function() {
+            isListening = true;
+            appendSystem("🎤 Listening...");
+        };
+
+        recognition.onresult = function(event) {
+            const transcript = event.results[0][0].transcript;
+            appendUser(transcript);
+            ws.send(transcript);
+        };
+
+        recognition.onerror = function(event) {
+            appendSystem("STT Error: " + event.error);
+        };
+
+        recognition.onend = function() {
+            isListening = false;
+            appendSystem("Stopped listening.");
+        };
+
+        recognition.start();
+    }
+</script>
+
+</body>
+</html>
